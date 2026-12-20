@@ -640,20 +640,35 @@ if(fine&&!reduce)addEventListener('wheel',e=>{
   if(S.a){S.a=null;S.t=S.y}
   S.t=clamp(S.t+d,0,maxY());S.on=true;
 },{passive:false});
-addEventListener('scroll',()=>{if(!S.on)S.y=S.t=scrollY},{passive:true});
-function go(y){
+addEventListener('scroll',()=>{if(!S.on)S.y=S.t=scrollY;if(!S.a&&performance.now()>quietTill){lastMove=performance.now();settled=false}},{passive:true});
+
+/* Work cards settle into place: when scrolling stops inside the deck, ease to the nearest card */
+let snaps=[],lastMove=0,settled=true,touching=false,quietTill=0;
+addEventListener('wheel',()=>{lastMove=performance.now();settled=false},{passive:true});
+addEventListener('touchstart',()=>{touching=true},{passive:true});
+addEventListener('touchend',()=>{touching=false;lastMove=performance.now();settled=false},{passive:true});
+addEventListener('touchcancel',()=>{touching=false},{passive:true});
+function settle(){
+  if(reduce||!snaps.length||document.querySelector('dialog[open]'))return;
+  const y=scrollY,first=snaps[0],last=snaps[snaps.length-1];
+  if(y<first-vh*.15||y>last+vh*.3)return;
+  let t=first;for(const p of snaps)if(Math.abs(p-y)<Math.abs(t-y))t=p;
+  const d=Math.abs(t-y);
+  if(d>2)go(t,clamp(380+d*.6,420,760));
+}
+function go(y,dur){
   y=clamp(y,0,maxY());
   if(reduce){scrollTo(0,y);return}
   const from=scrollY;
-  S.a={from,to:y,t0:performance.now(),d:clamp(500+Math.abs(y-from)*.22,700,1600)};
+  S.a={from,to:y,t0:performance.now(),d:dur||clamp(500+Math.abs(y-from)*.22,700,1600),ease:dur?out3:inOut};
   S.y=from;S.on=true;
 }
 function stepScroll(now,dt){
   if(!S.on)return;
   if(S.a){
     const k=clamp((now-S.a.t0)/S.a.d);
-    S.y=S.a.from+(S.a.to-S.a.from)*inOut(k);S.t=S.y;
-    if(k===1){S.a=null;S.on=false}
+    S.y=S.a.from+(S.a.to-S.a.from)*S.a.ease(k);S.t=S.y;
+    if(k===1){S.a=null;S.on=false;quietTill=now+160}
   }else{
     S.y+=(S.t-S.y)*(1-Math.exp(-dt*.0068));
     if(Math.abs(S.t-S.y)<.3){S.y=S.t;S.on=false}
@@ -767,6 +782,9 @@ const stick=[];let liTop=[],dirty=true;
 function measure(){
   vh=innerHeight;vw=innerWidth;
   cards.forEach((c,i)=>{stick[i]=parseFloat(getComputedStyle(c).top)||0});
+  cards.forEach(c=>{c.style.position='static'});
+  snaps=cards.map((c,i)=>Math.round(c.getBoundingClientRect().top+scrollY-stick[i]));
+  cards.forEach(c=>{c.style.position=''});
   liTop=items.map(li=>li.offsetTop+10);spy=-2;scrB=null;
   sizeMesh();fillMq();dirty=true;
 }
@@ -778,6 +796,7 @@ let last=performance.now(),lastY=scrollY,vel=0;const t0=last;
 function frame(now){
   const dt=Math.min(50,now-last)||16;last=now;
   stepScroll(now,dt);
+  if(!settled&&!S.on&&!touching&&now-lastMove>150){settled=true;settle()}
   const y=scrollY;
   const v=(y-lastY)/dt;if(y!==lastY)dirty=true;lastY=y;
   vel+=(v-vel)*.18;if(Math.abs(v)>.05)dir=v>0?1:-1;
