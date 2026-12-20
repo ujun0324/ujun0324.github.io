@@ -636,10 +636,36 @@ if(fine&&!reduce)addEventListener('wheel',e=>{
   let d=e.deltaY;
   if(e.deltaMode===1)d*=40;else if(e.deltaMode===2)d*=vh;
   e.preventDefault();
+  d=deckFeel(d);if(d===null)return;
   if(!S.on){S.y=S.t=scrollY}
   if(S.a){S.a=null;S.t=S.y}
   S.t=clamp(S.t+d,0,maxY());S.on=true;
 },{passive:false});
+
+/* Work deck detents: free scrolling, but each card position pulls a little as you pass it
+   (fast swipes glide through with a slight catch). When a trackpad's momentum fades out
+   inside the deck, the rest of the tail is swallowed and the nearest card settles in. */
+const W={last:0,prev:0,fade:0,lock:false};
+function deckFeel(d){
+  const now=performance.now(),gap=now-W.last,ad=Math.abs(d);W.last=now;
+  const rising=ad>W.prev*1.6+8,falling=ad<W.prev&&gap<60;W.prev=ad;
+  if(!snaps.length)return d;
+  if(W.lock){
+    if(!S.a&&(gap>180||rising))W.lock=false;
+    else return null;
+  }
+  const y=S.on&&!S.a?S.t:scrollY,s0=snaps[0],sl=snaps[snaps.length-1];
+  if(y<s0-vh*.5||y>sl+vh*.4){W.fade=0;return d}
+  let t=s0;for(const q of snaps)if(Math.abs(q-y)<Math.abs(t-y))t=q;
+  const dist=Math.abs(t-y);
+  W.fade=falling&&ad<6?W.fade+1:0;
+  if(W.fade>=3&&y>=s0-vh*.15&&y<=sl+vh*.3){
+    W.fade=0;W.lock=true;
+    if(dist>2)go(t,clamp(340+dist*.7,380,720));
+    return null;
+  }
+  return d*(1-.8*Math.exp(-(dist*dist)/(190*190)));
+}
 addEventListener('scroll',()=>{if(!S.on)S.y=S.t=scrollY;if(!S.a&&performance.now()>quietTill){lastMove=performance.now();settled=false}},{passive:true});
 
 /* Work cards settle into place: when scrolling stops inside the deck, ease to the nearest card */
